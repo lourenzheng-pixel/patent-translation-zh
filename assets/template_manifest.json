@@ -1,0 +1,48 @@
+{
+  "template": "foreign_patent_translation_template.docx",
+  "canonical_source": "user-adjusted evidence-7 layout",
+  "bibliographic_table": {
+    "table_index": 0,
+    "rows": 13,
+    "columns": 2,
+    "label_width_dxa": 1984,
+    "value_width_dxa": 7030,
+    "missing_value": "/",
+    "fields": [
+      "名称",
+      "公开号",
+      "公开日",
+      "申请号",
+      "申请日",
+      "优先权",
+      "法律状态",
+      "申请人/专利权人",
+      "发明人",
+      "权利要求数",
+      "独权数",
+      "摘要",
+      "首图"
+    ]
+  },
+  "sections": [
+    {"index": 1, "header": "著录项目Bib Data"},
+    {"index": 2, "header": "权利要求书Claims", "marker": "[[CLAIMS]]"},
+    {"index": 3, "header": "说明书Description", "marker": "[[DESCRIPTION]]"},
+    {"index": 4, "header": "说明书附图Drawings", "marker": "[[DRAWINGS]]"}
+  ],
+  "format": {
+    "page_size": "A4",
+    "english_font": "Times New Roman",
+    "chinese_font": "宋体",
+    "drawing_caption": "[图 N]",
+    "drawing_caption_size_pt": 15,
+    "drawing_caption_bold": true,
+    "structural_heading_bold": true,
+    "page_field_required": true
+  },
+  "output_modes": {
+    "auto_zh_source": "zh_only",
+    "auto_non_zh_source": "bilingual"
+  },
+  "legal_status_rule": "A non-slash legal status requires user_supplied_fields or verified provenance."
+}
