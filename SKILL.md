@@ -39,3 +39,9 @@ Treat model providers as interchangeable. Use an external model only when the ma
 ## Validation
 
 Require: one 13x2 table, four ordered section headers, PAGE fields, source claim count, drawing/caption parity, first figure when drawings exist, no replacement characters, placeholders, database annotations, or internal process text. Treat any mismatch as a failed build.
+
+
+## Publication checks and parallel deliverables
+
+- Compare the designated PDF's complete claim wording and dependency tree with any database/export text before using the latter. Do not silently reinstate canceled claims, renumber claim 1, or substitute a family member's text. Preserve the original claim numbers and identify missing or layout-uncertain passages in the review record.
+- If an editable Word version and a Markdown translation are both requested, derive them from the same reviewed alignment; compare claim numbers, dependency references, translation text and drawing labels across outputs, as applicable. Distinguish Word structure checks from native editor pagination checks; successful PDF or extracted-text inspection does not establish Word pagination.
