@@ -30,6 +30,7 @@ LABELS = [
     "摘要",
     "首图",
 ]
+ALLOWED_ROW_TYPES = {"claim", "description", "heading"}
 MARKERS = {"claims": "[[CLAIMS]]", "description": "[[DESCRIPTION]]", "drawings": "[[DRAWINGS]]"}
 FORBIDDEN_DELIVERY_TEXT = ("译文底稿", "Google Patents:", "Google Patents：", "TODO", "TBD", "XXX")
 
@@ -55,7 +56,8 @@ def set_font(run, *, chinese=True, size=10.5, bold=False):
     fonts.set(qn("w:ascii"), "Times New Roman")
     fonts.set(qn("w:hAnsi"), "Times New Roman")
     fonts.set(qn("w:cs"), "Times New Roman")
-    fonts.set(qn("w:eastAsia"), "宋体" if chinese else "Times New Roman")
+    # Always keep SimSun as eastAsia fallback so JP/KR/TW source runs render CJK cleanly in Word & WPS
+    fonts.set(qn("w:eastAsia"), "宋体")
 
 
 def clear_paragraph(paragraph):
@@ -98,10 +100,17 @@ def normalize_rows(payload):
     for index, row in enumerate(rows, start=1):
         if not isinstance(row, dict):
             raise ValueError(f"translation row {index} is not an object")
+        row_id = str(row.get("id", f"p{index:04d}"))
+        row_type = str(row.get("type", "description")).strip().lower()
+        if row_type not in ALLOWED_ROW_TYPES:
+            raise ValueError(
+                f"translation row {row_id} has unsupported type '{row_type}'; "
+                f"allowed types are {sorted(ALLOWED_ROW_TYPES)} (put title/abstract in bibliography JSON)"
+            )
         normalized.append(
             {
-                "id": str(row.get("id", f"p{index:04d}")),
-                "type": str(row.get("type", "description")).lower(),
+                "id": row_id,
+                "type": row_type,
                 "source": str(row.get("source", row.get("en", ""))).strip(),
                 "zh": str(row.get("zh", "")).strip(),
             }

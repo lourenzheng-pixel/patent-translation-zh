@@ -16,18 +16,38 @@
 )
 
 $ErrorActionPreference = "Stop"
+
+function Resolve-PythonExe {
+    param([string]$ExplicitPath)
+    $candidates = @()
+    if (-not [string]::IsNullOrWhiteSpace($ExplicitPath)) { $candidates += $ExplicitPath }
+    if ($env:PYTHON_PATH) { $candidates += $env:PYTHON_PATH }
+    if ($env:LOCALAPPDATA) {
+        $pyRoot = Join-Path $env:LOCALAPPDATA "Programs\Python"
+        if (Test-Path -LiteralPath $pyRoot) {
+            $dirs = Get-ChildItem -LiteralPath $pyRoot -Directory -Filter "Python*" -ErrorAction SilentlyContinue | Sort-Object Name -Descending
+            foreach ($dir in $dirs) {
+                $candidates += (Join-Path $dir.FullName "python.exe")
+            }
+        }
+    }
+    $cmd = Get-Command python -ErrorAction SilentlyContinue
+    if ($cmd -and $cmd.Source -and ($cmd.Source -notmatch "WindowsApps")) {
+        $candidates += $cmd.Source
+    }
+    foreach ($candidate in $candidates) {
+        if (-not $candidate -or ($candidate -match "WindowsApps")) { continue }
+        if (-not (Test-Path -LiteralPath $candidate)) { continue }
+        & $candidate -c "import docx, PIL" *> $null
+        if ($LASTEXITCODE -eq 0) { return $candidate }
+    }
+    throw "No usable Python interpreter with python-docx and Pillow found. Pass -PythonPath explicitly."
+}
+
 if ([string]::IsNullOrWhiteSpace($SkillDir)) {
     $SkillDir = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
 }
-if ([string]::IsNullOrWhiteSpace($PythonPath)) {
-    if ($env:CODEX_BUNDLED_PYTHON -and (Test-Path -LiteralPath $env:CODEX_BUNDLED_PYTHON)) {
-        $PythonPath = $env:CODEX_BUNDLED_PYTHON
-    } else {
-        $command = Get-Command python -ErrorAction SilentlyContinue
-        if (-not $command) { throw "Python not found. Pass -PythonPath from load_workspace_dependencies." }
-        $PythonPath = $command.Source
-    }
-}
+$PythonPath = Resolve-PythonExe -ExplicitPath $PythonPath
 
 $OutputDir = [System.IO.Path]::GetFullPath($OutputDir)
 New-Item -ItemType Directory -Force -Path $OutputDir | Out-Null
@@ -62,13 +82,21 @@ if ($EvidenceLabel) { $arguments += @("--evidence-label", $EvidenceLabel) }
 if ($LASTEXITCODE -ne 0) { throw "Patent translation builder failed with exit code $LASTEXITCODE" }
 
 $bib = Get-Content -LiteralPath $BibJson -Raw -Encoding UTF8 | ConvertFrom-Json
-$fields = if ($bib.fields) { $bib.fields } else { $bib }
+$rawClaimCount = $null
+if ($bib.bibliographic_overrides -and $null -ne $bib.bibliographic_overrides.'权利要求数' -and [string]$bib.bibliographic_overrides.'权利要求数' -ne "") {
+    $rawClaimCount = $bib.bibliographic_overrides.'权利要求数'
+} elseif ($bib.fields -and $null -ne $bib.fields.'权利要求数') {
+    $rawClaimCount = $bib.fields.'权利要求数'
+} elseif ($null -ne $bib.'权利要求数') {
+    $rawClaimCount = $bib.'权利要求数'
+}
 $expectedClaims = 0
-if ($fields.'权利要求数') { [void][int]::TryParse([string]$fields.'权利要求数', [ref]$expectedClaims) }
+if ($null -ne $rawClaimCount) { [void][int]::TryParse([string]$rawClaimCount, [ref]$expectedClaims) }
+
 $expectedDrawings = 0
 if ($IncludeDrawings -and $DrawingsJson) {
     $drawingPayload = Get-Content -LiteralPath $DrawingsJson -Raw -Encoding UTF8 | ConvertFrom-Json
-    if ($drawingPayload.drawings) { $expectedDrawings = @($drawingPayload.drawings).Count } else { $expectedDrawings = @($drawingPayload).Count }
+    if ($null -ne $drawingPayload.drawings) { $expectedDrawings = @($drawingPayload.drawings).Count } else { $expectedDrawings = @($drawingPayload).Count }
 }
 $reportPath = Join-Path $processDir ("verify_report_v{0}.json" -f $version)
 $verifyArgs = @($verifier, $outputDocx, "--report", $reportPath)
@@ -98,8 +126,8 @@ $manifest = [ordered]@{
     }
     validation = [ordered]@{
         structural_report = $reportPath
-        render_status = "pending"
-        render_note = "Run the documents skill render workflow; if unavailable, record the reason here."
+        render_status = "pending_native_editor_review"
+        render_note = "OOXML structural validation passed via verify_output.py; open in Word or WPS to confirm final pagination."
     }
 }
 $manifest | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $processDir ("manifest_v{0}.json" -f $version)) -Encoding UTF8

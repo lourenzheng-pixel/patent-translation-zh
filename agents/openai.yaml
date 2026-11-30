@@ -1,3 +1,0 @@
-display_name: Patent Translation ZH
-short_description: Create Chinese patent translations in the standard evidence DOCX format.
-default_prompt: Translate this patent into Chinese, preserve claim scope, fill the 13-row bibliographic table, and include the first figure and all drawings in the four-section template.

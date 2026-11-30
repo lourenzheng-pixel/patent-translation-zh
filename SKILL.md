@@ -1,47 +1,59 @@
 ---
 name: patent-translation-zh
-description: Use when translating foreign-language or Traditional Chinese patent publications into Chinese, converting scanned Taiwan patent evidence to Simplified Chinese, or producing template-based patent translation DOCX deliverables with bibliographic data, claims, descriptions, and drawings.
+description: >-
+  当需要将外文专利文献或繁体中文（如台湾地区）专利证据翻译/转换为简体中文，并按标准四节十三行证据模板生成可编辑 DOCX 专利译文交付件（含著录项目表、权利要求书、说明书、首图与全部说明书附图）时使用此技能（通用合同或非专利法律文书翻译请使用 legal-compliance-doc）。
 ---
 
-# Patent Translation ZH
+# 专利文献证据中文译文工作流（Patent Translation ZH）
 
-Produce evidence-ready patent translations without changing claim scope or leaking internal process notes.
+在不改变权利要求保护范围、不混入任何内部过程标记的前提下，生成兼容 Microsoft Word 与 WPS 的标准专利文献证据中文译文（`.docx`，必要时同步保留结构化 `.md`）。
 
-## Defaults
+## 默认版式契约
 
-- Use `auto` output mode: `zh-*` sources produce Simplified Chinese only; all other sources produce source paragraph followed by Chinese paragraph.
-- Use `assets/foreign_patent_translation_template.docx`. Preserve its four sections in this order: 著录项目, 权利要求书, 说明书, 说明书附图.
-- Include the first figure in `首图` and all available drawings in the drawings section, each followed by centered bold `[图 N]`.
-- Use Times New Roman for non-Chinese text and 宋体 for Chinese text. Preserve the template's A4 geometry, headers, footers, and PAGE fields.
-- Keep missing bibliographic values as `/`. Do not guess.
+- **输出模式（`auto`）**：源语言为 `zh-*`（如台湾繁体中文专利）时仅输出简体中文段落（`zh_only`）；其他外文专利按“原文段落在上、对应中文译文段落在下”双语逐段对照输出（`bilingual`）。
+- **标准模板**：复用 `assets/foreign_patent_translation_template.docx`，严格保持四节顺序与页眉：`著录项目Bib Data`、`权利要求书Claims`、`说明书Description`、`说明书附图Drawings`。
+- **附图呈现**：有附图时，第 1 幅图同步嵌入著录项目表 `首图` 单元格，全部附图按序插入“说明书附图”节，每幅图下方配居中加粗 15pt 题注（如 `[图 1]`、`[图 1A]`）。
+- **字体与版面**：西文字符用 `Times New Roman`，中文及东亚字符（含日/韩/繁中原文回退）用 `宋体`，保持模板 A4 页边距、节页眉及页脚 `PAGE` 域。
+- **缺省值规范**：缺失或无法核实的著录项目统一填 `/`，严禁猜测。
 
-## Workflow
+## 标准执行步骤
 
-1. Identify the publication and source language. Prefer structured public text for metadata and clean paragraphs; use the local PDF/OCR when structured text is missing, noisy, or incomplete.
-2. Split claims and description into stable ids. Preserve claim numbers, paragraph numbers, figure numbers, reference numerals, formulas, units, dependencies, and limiting language. Do not summarize, merge, split, omit, or add content.
-3. Use `references/patent_terms_zh.yml` and add a case-specific glossary when needed. Read `references/prompts.md` before using any external model.
-4. Prepare translation, bibliography, and drawing JSON according to `references/input_schema.md`.
-5. Build through `scripts/translate_patent.ps1`, passing the bundled Python path from workspace dependencies. The script must create the next `_vN` output and place inputs, manifests, and verification records in `_过程文件/vN`.
-6. Render the final DOCX with the documents skill and inspect every page. If rendering is unavailable, record the reason and rely on `scripts/verify_output.py`; never start an unbounded Word COM process.
+1. **版本与文本基准核验**
+   - 核对指定专利公开/公告版本的官方 PDF 全文，将任何网页/数据库导出文本（如通过 `node scripts/extract_google_patent.js input.html rows.json rows.txt bib_draft.json` 提取的结构化初稿）与官方 PDF 的权利要求项数、引用关系及完整措辞逐项比对。
+   - **严禁静默恢复已删除权利要求、擅自重排权利要求 1 编号，或用同族专利文本冒充本件文本**；保留原文献权利要求编号（包括 `1-3. (Canceled)` 等状态），版面不清或缺失段落记入复核记录。
 
-## Bibliographic Rules
+2. **段落切分与稳定 ID 绑定**
+   - 将权利要求、小标题与说明书段落映射为稳定行 ID（`type` 仅限 `claim | heading | description`，标题与摘要放入著录项目 JSON）。
+   - 严格保留权利要求号、说明书段号（如 `[0001]`）、图号、附图标记、化学式/数学公式、物理单位、从属引用关系及限定词（如 `comprising/包括`、`consisting of/由……组成`、`wherein/其中`）；**严禁概括、合并、拆分、遗漏或增补技术内容**。
 
-Use exactly 13 rows: 名称, 公开号, 公开日, 申请号, 申请日, 优先权, 法律状态, 申请人/专利权人, 发明人, 权利要求数, 独权数, 摘要, 首图.
+3. **通用词表与本案术语表构建**
+   - 以 `references/patent_terms_zh.yml` 作为基础通用专利法务术语表，针对当前案件的具体部件与附图标记单独建立本案术语表（严禁把其他历史案件的专有部件译法混入当前案件）。
+   - 如需批量一致性替换，编写本案专用替换规则 JSON 并运行 `node scripts/postprocess_terms.js input.json output.json case_replacements.json`。
 
-- Fill legal status only from a user override or verified reliable source; do not infer it solely from patent term.
-- Use Chinese names for applicants and inventors when reliable. Remove database annotations from delivery text.
-- Keep source URLs, OCR notes, provider names, and `译文底稿` only in the process manifest.
+4. **附图渲染与裁切**
+   - 按复核后的页码与裁剪框 JSON 规范调用 `scripts/extract_pdf_drawings.py`（脚本优先使用本机已装的 `pypdfium2` 以 300 DPI 原生渲染裁切，无需外部 `pdftoppm`）。
 
-## External Models
+5. **版本递增构建与结构门禁核验**
+   - 默认将交付件输出至 `D:\AntigravityWorkspace\01_当前任务\<任务名>\`，通过 `scripts/translate_patent.ps1` 自动生成递增版本 `_v1.docx`、`_v2.docx`，并将输入 JSON、`manifest_vN.json` 与 `verify_report_vN.json` 隔离存入同级 `_过程文件\vN\`，绝不覆盖原件或模板。
+   - 脚本会自动定位装齐 `python-docx` 与 `Pillow` 的真实 Python 解释器（自动跳过 `WindowsApps` 假桩），并调用 `scripts/verify_output.py` 执行确定性结构门禁。
+   - 若用户同时要求可编辑 Word 与 Markdown 版本，必须从同一份已复核对齐 JSON 派生，确保权项号、引用关系、译文与图号完全一致；严格区分 OOXML 结构校验通过与原生编辑器（Word/WPS）实际分页核验，未在原生编辑器实测前绝不宣称“分页已人工通过”。
 
-Treat model providers as interchangeable. Use an external model only when the material is public or the user authorized transmission. Keep client-sensitive facts, unpublished technology, and legal conclusions local. Record provider, input type, scope, and human review status in the manifest. Prefer the user's configured DeepSeek model for suitable public-text work; never store API keys in scripts, reports, or deliverables.
+## 著录项目 13 行铁律
 
-## Validation
+固定 13 行标签顺序：`名称`、`公开号`、`公开日`、`申请号`、`申请日`、`优先权`、`法律状态`、`申请人/专利权人`、`发明人`、`权利要求数`、`独权数`、`摘要`、`首图`。
 
-Require: one 13x2 table, four ordered section headers, PAGE fields, source claim count, drawing/caption parity, first figure when drawings exist, no replacement characters, placeholders, database annotations, or internal process text. Treat any mismatch as a failed build.
+- **法律状态门禁**：仅当用户明确指定（列入 `user_supplied_fields`）或经官方登记簿核实（`provenance.法律状态.verified = true`）时方可填写非 `/` 状态；严禁仅凭申请日推算保护期自行填写有效/失效。
+- **纯净交付要求**：去除数据库来源尾注（如 `(Google Patents)`）；来源链接、OCR 说明、模型/工具记录与 `译文底稿` 字样仅保存在 `_过程文件\vN\manifest_vN.json` 中，严禁混入正式证据译文正文（若为内部审阅稿且用户要求标出翻译歧义点，可在审阅版用 Word 批注标出，对外提交证据版须确保无批注与内部标记）。
 
+## 保密与外部模型红线
 
-## Publication checks and parallel deliverables
+未经用户当次明确点名授权，**严禁调用任何外部模型/API（含 DeepSeek 等）或自动读取本地 API Key**；即使目标专利本身已公开，在无效或 FTO 场景下擅自外发亦可能暴露客户检索目标与诉讼策略。仅在用户当次明确授权外发公开文本后，方可参考 `references/prompts.md` 分块调用并在 `manifest_vN.json` 如实记录服务商、范围与人工复核状态。
 
-- Compare the designated PDF's complete claim wording and dependency tree with any database/export text before using the latter. Do not silently reinstate canceled claims, renumber claim 1, or substitute a family member's text. Preserve the original claim numbers and identify missing or layout-uncertain passages in the review record.
-- If an editable Word version and a Markdown translation are both requested, derive them from the same reviewed alignment; compare claim numbers, dependency references, translation text and drawing labels across outputs, as applicable. Distinguish Word structure checks from native editor pagination checks; successful PDF or extracted-text inspection does not establish Word pagination.
+## 强制校验门禁（Validation Gate）
+
+以下任一校验未通过均视为构建失败（`verify_output.py` 返回非零退出码）：
+- 存在且仅存在 1 张 `13×2` 著录项目表，13 行标签完全匹配；
+- 存在 4 个分节且页眉顺序精确匹配，页脚含 `PAGE` 页码域；
+- 权利要求去重计数与著录表预期权利要求数一致（兼容 `.`、`．`、`、`、`【請求項N】` 及区间删除项如 `1-3. (Canceled)`）；
+- 说明书附图数量与 `[图 N]`（含 `[图 1A]` 等字母/连字符子图号）题注数量严格相等，且有图时著录表 `首图` 已嵌入第 1 幅图；
+- 全文与表格不含乱码替换符 ``、占位符（`TODO`/`TBD`/`XXX`）、数据库尾注或 `译文底稿` 等内部字样。

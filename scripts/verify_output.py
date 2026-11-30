@@ -22,7 +22,18 @@ LABELS = [
     "申请人/专利权人", "发明人", "权利要求数", "独权数", "摘要", "首图",
 ]
 HEADERS = ["著录项目Bib Data", "权利要求书Claims", "说明书Description", "说明书附图Drawings"]
-FORBIDDEN = ("译文底稿", "Google Patents:", "Google Patents：", "TODO", "TBD", "XXX", "�")
+FORBIDDEN = ("译文底稿", "Google Patents:", "Google Patents：", "TODO", "TBD", "XXX", "\ufffd")
+CAPTION_RE = re.compile(r"^\[图\s*[0-9A-Za-z\u4e00-\u9fff\-._/()]+\]$")
+CLAIM_PATTERNS = (
+    # Range-canceled claims: e.g. "1-3. (Canceled)" or "1~3. （删除）"
+    re.compile(r"^(\d+)\s*[-~～－—]\s*(\d+)\s*(?:[.．、:：]|\s*[（(\[])"),
+    # Bracketed JP/KR/TW/CN claim headers: 【請求項1】 / 【权利要求1】 / [Claim 1] / [权利要求1]
+    re.compile(r"^[【\[](?:請求項|請求項|权利要求|權利要求|Claim|청구항)\s*(\d+)\s*[】\]]", re.IGNORECASE),
+    # Explicit prefix: 第1项 / 請求項1 / 权利要求1：
+    re.compile(r"^(?:第\s*(\d+)\s*[项項]|(?:請求項|請求項|权利要求|權利要求|Claim)\s*(\d+)(?:\b|[.．、:：\s]))", re.IGNORECASE),
+    # Standard dot or Chinese pause-mark numbering: "1. ..." / "1．..." / "1、..."
+    re.compile(r"^(\d+)\s*[.．、]"),
+)
 
 
 def section_paragraph_groups(document):
@@ -35,14 +46,30 @@ def section_paragraph_groups(document):
     return groups
 
 
+def extract_claim_numbers_from_text(line):
+    stripped = line.strip()
+    if not stripped:
+        return []
+    range_match = CLAIM_PATTERNS[0].match(stripped)
+    if range_match:
+        start, end = int(range_match.group(1)), int(range_match.group(2))
+        if 1 <= start <= end and (end - start) <= 200:
+            return list(range(start, end + 1))
+    for pattern in CLAIM_PATTERNS[1:]:
+        match = pattern.match(stripped)
+        if match:
+            for group in match.groups():
+                if group is not None:
+                    return [int(group)]
+    return []
+
+
 def count_unique_claims(document):
     groups = section_paragraph_groups(document)
     claim_group = groups[1] if len(groups) > 1 else []
     numbers = set()
     for paragraph in claim_group:
-        match = re.match(r"^(\d+)\s*[.．]", paragraph.text.strip())
-        if match:
-            numbers.add(int(match.group(1)))
+        numbers.update(extract_claim_numbers_from_text(paragraph.text))
     return len(numbers)
 
 
@@ -71,7 +98,7 @@ def inspect(docx_path, expected_claims=None, expected_drawings=None, require_dra
         result.update({"table_rows": 0, "table_columns": 0, "labels": [], "first_figure_count": 0})
     result["claims"] = count_unique_claims(document)
     result["body_drawings"] = sum(len(p._p.xpath(".//w:drawing")) for p in document.paragraphs)
-    result["captions"] = sum(1 for p in document.paragraphs if re.fullmatch(r"\[图 \d+\]", p.text.strip()))
+    result["captions"] = sum(1 for p in document.paragraphs if CAPTION_RE.fullmatch(p.text.strip()))
     text = "\n".join(p.text for p in document.paragraphs)
     text += "\n" + "\n".join(cell.text for table in document.tables for row in table.rows for cell in row.cells)
     result["forbidden_hits"] = [token for token in FORBIDDEN if token in text]
@@ -87,12 +114,12 @@ def inspect(docx_path, expected_claims=None, expected_drawings=None, require_dra
         (not result["forbidden_hits"], "delivery contains internal or placeholder text"),
     ]
     if expected_claims is not None:
-        checks.append((result["claims"] == expected_claims, f"expected {expected_claims} claims"))
+        checks.append((result["claims"] == expected_claims, f"expected {expected_claims} claims, found {result['claims']}"))
     if expected_drawings is not None:
         checks.extend(
             [
-                (result["body_drawings"] == expected_drawings, f"expected {expected_drawings} body drawings"),
-                (result["captions"] == expected_drawings, f"expected {expected_drawings} drawing captions"),
+                (result["body_drawings"] == expected_drawings, f"expected {expected_drawings} body drawings, found {result['body_drawings']}"),
+                (result["captions"] == expected_drawings, f"expected {expected_drawings} drawing captions, found {result['captions']}"),
             ]
         )
     if require_drawings:
